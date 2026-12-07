@@ -65,7 +65,7 @@
  [],
  False,
  False,
- 1796042408,
+ 1796043803,
  [('runw.exe',
    'G:\\Games\\Tower '
    'Defense\\.venv\\Lib\\site-packages\\PyInstaller\\bootloader\\Windows-64bit-intel\\runw.exe',

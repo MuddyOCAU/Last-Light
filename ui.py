@@ -190,7 +190,7 @@ class UI:
         role_font = pygame.font.SysFont("trebuchetms", round(11 * self.scale))
         self.text(surface, summaries[name], (tooltip_rect.x + self.u(12), y), COLORS["text"], role_font)
 
-    def draw_map(self, surface: pygame.Surface) -> None:
+    def draw_map(self, surface: pygame.Surface, game) -> None:
         surface.fill(COLORS["ground"], (0, 0, BOARD_WIDTH, surface.get_height()))
         pygame.draw.rect(surface, (35, 43, 44), (0, 0, BOARD_WIDTH, GRID_OFFSET_Y))
         pygame.draw.line(surface, (80, 92, 84), (0, GRID_OFFSET_Y - 1), (BOARD_WIDTH, GRID_OFFSET_Y - 1), 2)
@@ -206,28 +206,64 @@ class UI:
                 surface.blit(self.terrain[(col, row)], (GRID_OFFSET_X + col * TILE_SIZE, GRID_OFFSET_Y + row * TILE_SIZE))
         self._draw_bunker(surface, PATH_POINTS[0], fortified=False)
         base_x, base_y = PATH_POINTS[-1]
-        self._draw_bunker(surface, (base_x, base_y), fortified=True)
+        armour_active = game.plated_armour_waves > 0 and game.plated_armour_hp > 0
+        shield_active = game.energy_shield_waves > 0 and game.energy_shield_hp > 0
+        self._draw_bunker(surface, (base_x, base_y), fortified=True, armoured=armour_active)
+        if shield_active:
+            shield_alpha = 1.0
+        else:
+            shield_alpha = game.energy_shield_fade / game.ENERGY_SHIELD_FADE_DURATION
+        if shield_alpha > 0:
+            self._draw_energy_shield(surface, (base_x, base_y), min(1.0, shield_alpha))
 
-    def _draw_bunker(self, surface: pygame.Surface, center: tuple[float, float], fortified: bool) -> None:
+    def _draw_bunker(self, surface: pygame.Surface, center: tuple[float, float], fortified: bool,
+                     armoured: bool = False) -> None:
         x, y = map(int, center)
         pygame.draw.ellipse(surface, (17, 24, 21), (x - 26, y + 14, 52, 14))
         body = pygame.Rect(x - 22, y - 19, 44, 37)
-        pygame.draw.rect(surface, (45, 54, 53), (body.x + 2, body.y + 3, body.width, body.height), border_radius=3)
-        pygame.draw.rect(surface, (111, 121, 111), body, border_radius=3)
-        pygame.draw.rect(surface, (144, 151, 133), (body.x + 3, body.y + 3, body.width - 6, 8), border_radius=2)
-        pygame.draw.rect(surface, (70, 82, 78), (body.x + 4, body.y + 12, body.width - 8, 20))
-        pygame.draw.polygon(surface, (83, 96, 91), [(x - 25, y - 14), (x - 17, y - 24), (x + 17, y - 24), (x + 25, y - 14)])
+        if armoured:
+            shadow_color, body_color, highlight_color = (43, 53, 61), (157, 171, 183), (218, 227, 234)
+            inset_color, roof_color, trim_color = (91, 108, 121), (127, 145, 159), (225, 233, 239)
+        else:
+            shadow_color, body_color, highlight_color = (45, 54, 53), (111, 121, 111), (144, 151, 133)
+            inset_color, roof_color, trim_color = (70, 82, 78), (83, 96, 91), (207, 204, 169)
+        pygame.draw.rect(surface, shadow_color, (body.x + 2, body.y + 3, body.width, body.height), border_radius=3)
+        pygame.draw.rect(surface, body_color, body, border_radius=3)
+        pygame.draw.rect(surface, highlight_color, (body.x + 3, body.y + 3, body.width - 6, 8), border_radius=2)
+        pygame.draw.rect(surface, inset_color, (body.x + 4, body.y + 12, body.width - 8, 20))
+        pygame.draw.polygon(surface, roof_color, [(x - 25, y - 14), (x - 17, y - 24), (x + 17, y - 24), (x + 25, y - 14)])
         for slit_x in (x - 12, x, x + 12):
             pygame.draw.rect(surface, (24, 32, 32), (slit_x - 3, y - 3, 6, 3))
-            pygame.draw.line(surface, (178, 191, 157), (slit_x - 2, y - 2), (slit_x + 2, y - 2), 1)
+            pygame.draw.line(surface, highlight_color if armoured else (178, 191, 157),
+                             (slit_x - 2, y - 2), (slit_x + 2, y - 2), 1)
         pygame.draw.rect(surface, (34, 41, 40), (x - 6, y + 5, 12, 14), border_radius=2)
-        pygame.draw.rect(surface, (160, 167, 146), (x - 7, y + 3, 14, 3))
+        pygame.draw.rect(surface, highlight_color if armoured else (160, 167, 146), (x - 7, y + 3, 14, 3))
         if fortified:
             for sandbag_x in (x - 26, x + 19):
-                pygame.draw.ellipse(surface, (117, 124, 103), (sandbag_x, y + 9, 10, 7))
+                bag_color = (151, 166, 178) if armoured else (117, 124, 103)
+                pygame.draw.ellipse(surface, bag_color, (sandbag_x, y + 9, 10, 7))
             pygame.draw.line(surface, (173, 181, 151), (x + 16, y - 24), (x + 16, y - 38), 2)
             pygame.draw.polygon(surface, (177, 82, 65), [(x + 18, y - 36), (x + 29, y - 33), (x + 18, y - 29)])
-            pygame.draw.line(surface, (207, 204, 169), (body.left, body.bottom - 3), (body.right, body.bottom - 3), 2)
+            pygame.draw.line(surface, trim_color, (body.left, body.bottom - 3), (body.right, body.bottom - 3), 2)
+
+    def _draw_energy_shield(self, surface: pygame.Surface, center: tuple[float, float], alpha: float) -> None:
+        diameter = self.u(116)
+        center_local = diameter // 2
+        radius = self.u(52)
+        bubble = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
+        pygame.draw.circle(bubble, (83, 190, 255, round(20 * alpha)), (center_local, center_local), radius)
+        pygame.draw.circle(bubble, (113, 213, 255, round(12 * alpha)), (center_local, center_local), radius - self.u(5))
+        pulse = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() * 0.004)
+        rim_alpha = round((150 + 70 * pulse) * alpha)
+        pygame.draw.circle(bubble, (133, 225, 255, rim_alpha), (center_local, center_local), radius, max(1, self.u(2)))
+        shimmer_rect = pygame.Rect(center_local - radius + self.u(5), center_local - radius + self.u(5),
+                                   (radius - self.u(5)) * 2, (radius - self.u(5)) * 2)
+        pygame.draw.arc(bubble, (205, 244, 255, round(175 * alpha)), shimmer_rect,
+                        0.25 + pulse * 0.5, 1.5 + pulse * 0.5, max(1, self.u(2)))
+        pygame.draw.arc(bubble, (113, 206, 255, round(130 * alpha)), shimmer_rect,
+                        3.2 + pulse * 0.4, 4.4 + pulse * 0.4, max(1, self.u(1)))
+        bubble_rect = bubble.get_rect(center=(round(center[0]), round(center[1])))
+        surface.blit(bubble, bubble_rect)
 
     def draw_sidebar(self, surface: pygame.Surface, game) -> None:
         x0 = BOARD_WIDTH
@@ -396,7 +432,7 @@ class UI:
 
     def draw(self, surface: pygame.Surface, game) -> None:
         self.buttons.clear()
-        self.draw_map(surface)
+        self.draw_map(surface, game)
         if not game.waiting_for_start and (game.wave + 1) % 25 == 0:
             pulse = (pygame.time.get_ticks() // 180) % 2 == 0
             banner = pygame.Rect(0, GRID_OFFSET_Y + self.u(6), BOARD_WIDTH, self.u(44))

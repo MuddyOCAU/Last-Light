@@ -17,6 +17,8 @@ from ui import UI
 
 
 class Game:
+    ENERGY_SHIELD_FADE_DURATION = 0.45
+
     def __init__(self, create_display: bool = True):
         os.environ.setdefault("SDL_VIDEO_CENTERED", "1")
         pygame.init()
@@ -56,6 +58,8 @@ class Game:
         self.base_repair_count = 0
         self.energy_shield_hp = 0
         self.energy_shield_waves = 0
+        self.energy_shield_fade = 0.0
+        self.energy_shield_visual_active = False
         self.plated_armour_hp = 0
         self.plated_armour_waves = 0
         self.base_defenses_shattered = False
@@ -390,6 +394,15 @@ class Game:
         self.begin_wave()
 
     def update(self, raw_dt: float) -> None:
+        shield_active = self.energy_shield_waves > 0 and self.energy_shield_hp > 0
+        if shield_active:
+            self.energy_shield_visual_active = True
+            self.energy_shield_fade = self.ENERGY_SHIELD_FADE_DURATION
+        elif self.energy_shield_visual_active:
+            self.energy_shield_visual_active = False
+            self.energy_shield_fade = self.ENERGY_SHIELD_FADE_DURATION
+        else:
+            self.energy_shield_fade = max(0.0, self.energy_shield_fade - raw_dt)
         if self.game_over or self.paused:
             return
         real_dt = min(raw_dt, 0.05)
@@ -1168,6 +1181,35 @@ def self_test() -> None:
     assert armour_button.top > boss_game.ui.u(428 + 74)
     assert shield_button.bottom <= base_panel_bottom
     assert shield_button.bottom < cas_button.top
+
+    visual_game = Game(create_display=False)
+    visual_game.paused = True
+    visual_surface = pygame.Surface((WIDTH, HEIGHT))
+    base_x, base_y = map(round, PATH_POINTS[-1])
+    roof_pixel = (base_x, base_y - 20)
+    visual_game.ui.draw_map(visual_surface, visual_game)
+    standard_base_pixel = visual_surface.get_at(roof_pixel)
+    visual_game.plated_armour_hp = 150
+    visual_game.plated_armour_waves = 5
+    visual_game.ui.draw_map(visual_surface, visual_game)
+    steel_base_pixel = visual_surface.get_at(roof_pixel)
+    assert steel_base_pixel != standard_base_pixel
+    assert steel_base_pixel.r > standard_base_pixel.r and steel_base_pixel.b > standard_base_pixel.b
+    unshielded_pixel = visual_surface.get_at((base_x + visual_game.ui.u(35), base_y))
+    visual_game.energy_shield_hp = 200
+    visual_game.energy_shield_waves = 5
+    visual_game.ui.draw_map(visual_surface, visual_game)
+    shielded_pixel = visual_surface.get_at((base_x + visual_game.ui.u(35), base_y))
+    assert shielded_pixel.b > shielded_pixel.r and shielded_pixel != unshielded_pixel
+    visual_game.update(0.01)
+    visual_game.energy_shield_hp = 0
+    visual_game.energy_shield_waves = 0
+    visual_game.update(0.01)
+    assert visual_game.energy_shield_fade == visual_game.ENERGY_SHIELD_FADE_DURATION
+    visual_game.update(0.2)
+    assert 0 < visual_game.energy_shield_fade < visual_game.ENERGY_SHIELD_FADE_DURATION
+    visual_game.update(0.3)
+    assert visual_game.energy_shield_fade == 0
 
     boss_game._apply_regular_breach()
     assert boss_game.energy_shield_hp == 190
